@@ -149,14 +149,13 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Run Trivy vulnerability scanner
+      - name: Run Trivy (SARIF for GitHub Security tab)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: "fs"
           scan-ref: "."
           format: "sarif"
           output: "trivy-results.sarif"
-          severity: ${{ inputs.trivy-severity }}
           scanners: "vuln"
           skip-dirs: ${{ inputs.trivy-skip-dirs }}
           exit-code: "0"
@@ -167,18 +166,19 @@ jobs:
         with:
           sarif_file: "trivy-results.sarif"
 
-      - name: Check Trivy findings
-        if: inputs.trivy-exit-code != '0'
-        env:
-          TRIVY_EXIT_CODE: ${{ inputs.trivy-exit-code }}
-        run: |
-          set -euo pipefail
-          count=$(jq '[.runs[].results[]?] | length' trivy-results.sarif)
-          if [ "$count" -gt 0 ]; then
-            jq -r '.runs[].results[]? | "::error title=\(.ruleId)::\(.message.text | gsub("\n"; " | "))"' trivy-results.sarif
-            echo "Found ${count} vulnerability finding(s)"
-            exit "$TRIVY_EXIT_CODE"
-          fi
+      # Trivy only applies the "severity" filter outside of SARIF output, so
+      # the actual pass/fail gate runs as a second scan in table format,
+      # scoped to the severities the caller asked for.
+      - name: Check Trivy findings (severity-gated)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          format: "table"
+          severity: ${{ inputs.trivy-severity }}
+          scanners: "vuln"
+          skip-dirs: ${{ inputs.trivy-skip-dirs }}
+          exit-code: ${{ inputs.trivy-exit-code }}
 
   build:
     name: Build (${{ matrix.os }})
